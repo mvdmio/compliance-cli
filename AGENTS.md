@@ -27,7 +27,7 @@ Rust crate `compliance-cli`, binary `compliance`: a command-line tool for the Co
 - E2E suite: `cargo test --test e2e -- --ignored` (see Test-bed below)
 - Launcher: `scripts/test-bed.sh` (see Test-bed below)
 
-CI runs format, lint, and test on Linux, macOS, and Windows for every push and pull request.
+CI runs format, lint, and test on Linux, macOS, and Windows for every push to master and every pull request, so a push to a pull request's branch runs once, under the pull request.
 The E2E suite runs nightly (and on manual dispatch) in `.github/workflows/e2e.yml`, which needs the
 `MVDMIO_SUITE_DEPLOY_KEY` secret: the private half of the read-only deploy key "compliance-cli E2E (read-only)" on
 `mvdmio-suite`, set up once by a person. GitHub turns the schedule
