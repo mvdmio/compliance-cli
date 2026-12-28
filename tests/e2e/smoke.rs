@@ -23,6 +23,8 @@ fn status() {
     assert_eq!(status["account"]["current"], json!(true), "{run:#?}");
 }
 
+const OTHER_LICENSED_ACCOUNT: i64 = 3;
+
 #[test]
 #[ignore = "E2E: needs a Test-bed; run with `cargo test --test e2e -- --ignored`"]
 fn accounts() {
@@ -33,16 +35,16 @@ fn accounts() {
     let listed = list.stdout_json();
     assert_eq!(current_account(&listed), Some(1), "{list:#?}");
     assert!(
-        lists_account(&listed, 1) && lists_account(&listed, 2),
+        lists_account(&listed, 1) && lists_account(&listed, OTHER_LICENSED_ACCOUNT),
         "{list:#?}"
     );
 
     let back = BackToAccountOne(&scenario);
-    let switch = scenario.run(&["accounts", "switch", "2"]);
+    let switch = scenario.run(&["accounts", "switch", &OTHER_LICENSED_ACCOUNT.to_string()]);
     assert_eq!(switch.code, 0, "{switch:#?}");
     assert_eq!(
         current_account(&switch.stdout_json()),
-        Some(2),
+        Some(OTHER_LICENSED_ACCOUNT),
         "{switch:#?}"
     );
     drop(back);
@@ -56,7 +58,8 @@ impl Drop for BackToAccountOne<'_> {
         if std::thread::panicking() {
             if run.code != 0 {
                 eprintln!(
-                    "the switch back to Account 1 failed; the token may be on Account 2: {run:#?}"
+                    "the switch back to Account 1 failed; the token may be on Account \
+                     {OTHER_LICENSED_ACCOUNT}: {run:#?}"
                 );
             }
             return;

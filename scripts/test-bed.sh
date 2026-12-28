@@ -245,6 +245,18 @@ then
    fail "writing the seed rows failed" "$bed_dir/seed.log"
 fi
 
+# The seed gives Account 1 every library course, and an Account holds each one once, so without this the Write sweep
+# could add no course of its own. The API deletes the course's training Tasks and links with it.
+sweep_course="executive-impersonation-calls"
+seeded_course_id="$(docker exec "$container" psql --username postgres --dbname "$DATABASE" --tuples-only --no-align \
+   --command "SELECT course_id FROM compliance.training_courses WHERE account_id = 1 AND library_slug = '$sweep_course'" \
+   2>"$bed_dir/seed.log")" || fail "finding the seeded course $sweep_course failed" "$bed_dir/seed.log"
+if [[ -n "$seeded_course_id" ]]; then
+   curl --silent --show-error --fail --output /dev/null --request DELETE --header "Authorization: Bearer $token" \
+      "$url/api/v1/training-courses/$seeded_course_id" 2>"$bed_dir/seed.log" \
+      || fail "deleting the seeded course $sweep_course failed" "$bed_dir/seed.log"
+fi
+
 say "ready; Ctrl-C stops it"
 printf '{"url":"%s","token":"%s"}\n' "$url" "$token"
 

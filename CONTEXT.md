@@ -31,5 +31,5 @@ A Scenario that runs the same check over every generated command the live API de
 _Avoid_: Crawl, fuzz
 
 **Sweep record**:
-A record the Write sweep creates on the Test-bed for its own writes to act on, so that it never updates or deletes a seeded record that other Scenarios read.
+A record the Read sweep or the Write sweep creates on the Test-bed for its own reads or writes to act on, so that it never updates or deletes a seeded record that other Scenarios read. The Read sweep makes one only where the seed holds nothing to read.
 _Avoid_: Fixture, test data

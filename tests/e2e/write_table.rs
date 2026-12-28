@@ -11,6 +11,7 @@ pub struct Made {
 pub struct FromRead {
     pub name: &'static str,
     pub read: &'static str,
+    pub query: &'static [(&'static str, &'static str)],
     pub keep: &'static [(&'static str, &'static str)],
     pub pointer: &'static str,
     pub missing: Option<&'static str>,
@@ -93,11 +94,36 @@ const REMOVE_RISK: &str = r#"{"type":"Risk","id":"{riskId}"}"#;
 
 const LINK_RISK: &str = r#"{"responses":[{"type":"Risk","id":"{riskId}"}]}"#;
 
+const EXTERNAL_OR_CERTIFICATE: &[&str] = &[
+    "uploadId",
+    "webAddress",
+    "certificateStandard",
+    "certificateNumber",
+    "certificationBody",
+    "certificateIssuedOn",
+    "certificateExpiresOn",
+    "certificateScope",
+    "frameworkId",
+];
+
+const AUTHORED_OR_CERTIFICATE: &[&str] = &[
+    "bodyHtml",
+    "webAddress",
+    "certificateStandard",
+    "certificateNumber",
+    "certificationBody",
+    "certificateIssuedOn",
+    "certificateExpiresOn",
+    "certificateScope",
+    "frameworkId",
+];
+
 const LANGUAGES: &[&str] = &["en", "nl"];
 
 const ADOPTED_FRAMEWORK: FromRead = FromRead {
     name: "frameworkId",
     read: "/api/v1/frameworks",
+    query: &[],
     keep: &[("id", r#""iso-42001-2023""#), ("adopted", "false")],
     pointer: "/id",
     missing: Some("no adopted Framework"),
@@ -106,34 +132,51 @@ const ADOPTED_FRAMEWORK: FromRead = FromRead {
 const REQUIREMENT: FromRead = FromRead {
     name: "code",
     read: "/api/v1/frameworks/{frameworkId}/requirements",
+    query: &[],
     keep: &[("isMandatory", "false")],
     pointer: "/code",
     missing: None,
 };
 
-const PROPOSAL: [FromRead; 3] = [
-    FromRead {
-        name: "requirementCode",
-        read: "/api/v1/frameworks/{frameworkId}/proposed-coverage",
-        keep: &[],
-        pointer: "/requirementCode",
-        missing: None,
-    },
-    FromRead {
-        name: "artifactType",
-        read: "/api/v1/frameworks/{frameworkId}/proposed-coverage",
-        keep: &[],
-        pointer: "/artifact/type",
-        missing: None,
-    },
-    FromRead {
-        name: "artifactId",
-        read: "/api/v1/frameworks/{frameworkId}/proposed-coverage",
-        keep: &[],
-        pointer: "/artifact/id",
-        missing: None,
-    },
-];
+const TO_REVIEW: FromRead = FromRead {
+    name: "",
+    read: "/api/v1/frameworks/{frameworkId}/proposed-coverage",
+    query: &[],
+    keep: &[],
+    pointer: "",
+    missing: None,
+};
+
+const DISMISSED: FromRead = FromRead {
+    query: &[("status", "dismissed")],
+    ..TO_REVIEW
+};
+
+const fn proposal(status: FromRead) -> [FromRead; 3] {
+    [
+        FromRead {
+            name: "requirementCode",
+            pointer: "/requirementCode",
+            ..status
+        },
+        FromRead {
+            name: "artifactType",
+            pointer: "/artifact/type",
+            ..status
+        },
+        FromRead {
+            name: "artifactId",
+            pointer: "/artifact/id",
+            ..status
+        },
+    ]
+}
+
+const PROPOSAL: [FromRead; 3] = proposal(TO_REVIEW);
+
+const DISMISSED_PROPOSAL: [FromRead; 3] = proposal(DISMISSED);
+
+const ONE_PROPOSAL: &str = r#"{"proposals":[{"requirementCode":"{requirementCode}","artifactType":"{artifactType}","artifactId":"{artifactId}"}]}"#;
 
 const MANDATORY_REQUIREMENT: FromRead = FromRead {
     keep: &[("isMandatory", "true")],
@@ -345,6 +388,7 @@ const OVERRIDES: &[Override] = &[
         from_read: &[FromRead {
             name: "frameworkLine",
             read: "/api/v1/frameworks/{frameworkId}",
+            query: &[],
             keep: &[],
             pointer: "/frameworkLine",
             missing: None,
@@ -379,10 +423,47 @@ const OVERRIDES: &[Override] = &[
     },
     Override {
         id: "frameworks.accept-many-proposed-coverage",
-        body: Some(
-            r#"{"proposals":[{"requirementCode":"{requirementCode}","artifactType":"{artifactType}","artifactId":"{artifactId}"}]}"#,
-        ),
+        body: Some(ONE_PROPOSAL),
         from_read: &PROPOSAL,
+        ..NONE
+    },
+    Override {
+        id: "frameworks.dismiss-proposed-coverage",
+        body: Some(ONE_PROPOSAL),
+        from_read: &PROPOSAL,
+        ..NONE
+    },
+    Override {
+        id: "frameworks.restore-proposed-coverage",
+        body: Some(ONE_PROPOSAL),
+        from_read: &DISMISSED_PROPOSAL,
+        reason: Some(
+            "restoring a proposal that is not dismissed changes nothing, so it takes the one `frameworks.dismiss-proposed-coverage` dismissed",
+        ),
+        ..NONE
+    },
+    Override {
+        id: "frameworks.accept-matching-proposed-coverage",
+        from_read: &[
+            FromRead {
+                name: "strength",
+                pointer: "/strength",
+                ..TO_REVIEW
+            },
+            FromRead {
+                name: "search",
+                pointer: "/requirementTitle",
+                ..TO_REVIEW
+            },
+            FromRead {
+                name: "sourceFrameworkId",
+                pointer: "/paths/0/sourceFrameworkId",
+                ..TO_REVIEW
+            },
+        ],
+        reason: Some(
+            "filters that match no proposal accept nothing and still answer 200, so they come from a proposal to review",
+        ),
         ..NONE
     },
     Override {
@@ -662,6 +743,14 @@ const OVERRIDES: &[Override] = &[
         ..NONE
     },
     Override {
+        id: "roles.create",
+        omit: &["reviewOptOutReason"],
+        reason: Some(
+            "`reviewOptOutReason` opts the Role out of review, which `roles.opt-out` must do itself",
+        ),
+        ..NONE
+    },
+    Override {
         id: "roles.add-holder",
         refs: &[("personId", "people")],
         ..NONE
@@ -777,6 +866,40 @@ const OVERRIDES: &[Override] = &[
         ..NONE
     },
     Override {
+        id: "documents.create",
+        fixed: &[("source", &["Authored"])],
+        omit: EXTERNAL_OR_CERTIFICATE,
+        reason: Some(
+            "an Authored Document takes no file or web address, and only a Certificate takes the certificate fields",
+        ),
+        ..NONE
+    },
+    Override {
+        id: "documents.update",
+        fixed: &[("source", &["External"])],
+        omit: AUTHORED_OR_CERTIFICATE,
+        reason: Some(
+            "it switches the Document to External with a file, which `documents.add-version` needs",
+        ),
+        ..NONE
+    },
+    Override {
+        id: "documents.add-version",
+        omit: &["webAddress"],
+        reason: Some("a version is a file or a web address, never both"),
+        ..NONE
+    },
+    Override {
+        id: "documents.public-link",
+        fixed: &[("action", &["On"])],
+        omit: &["slug"],
+        fresh: true,
+        reason: Some(
+            "only an Authored Document has a public link, and `documents.update` switched the Sweep record to External",
+        ),
+        ..NONE
+    },
+    Override {
         id: "evidence.link",
         body: Some(TARGET_TASK),
         refs: &[("taskId", "tasks")],
@@ -800,20 +923,21 @@ const OVERRIDES: &[Override] = &[
         ..NONE
     },
     Override {
-        id: "training-courses.create",
-        fixed: &[("contentUrl", URLS)],
+        id: "training-courses.add-from-library",
+        fixed: &[("slug", &["executive-impersonation-calls"])],
+        made: Some(Made {
+            collection: "/api/v1/training-courses",
+            found_in: None,
+        }),
+        reason: Some(
+            "an Account holds each library course once, so the slug is the course the Launcher deletes from the seed",
+        ),
         ..NONE
     },
     Override {
         id: "training-courses.update",
-        fixed: &[("contentUrl", URLS)],
-        ..NONE
-    },
-    Override {
-        id: "training-courses.add-from-library",
-        fixed: &[("slug", &["phishing-messages"])],
-        no_read: Some("adding a library course again changes nothing a read shows"),
-        reason: Some("the slug is a course the Test-bed's Course library holds"),
+        omit: &["title", "descriptionHtml", "contentUrl", "category"],
+        reason: Some("a course takes its text from the Course library, so these answer 422"),
         ..NONE
     },
     Override {
@@ -864,6 +988,12 @@ const OVERRIDES: &[Override] = &[
         id: "tasks.update",
         omit: &["state"],
         reason: Some("the State moves through `tasks.start`, `tasks.complete`, `tasks.cancel`"),
+        ..NONE
+    },
+    Override {
+        id: "tasks.complete",
+        omit: &["outcome"],
+        reason: Some("the Sweep record is an ad-hoc Task, and that kind takes no outcome"),
         ..NONE
     },
     Override {
@@ -959,6 +1089,7 @@ const OVERRIDES: &[Override] = &[
         from_read: &[FromRead {
             name: "id",
             read: "/api/v1/check-results",
+            query: &[],
             keep: &[("check", r#""UncoveredRisk""#)],
             pointer: "/id",
             missing: None,
@@ -1036,6 +1167,9 @@ const ACTION_ORDER: &[(&str, &[&str])] = &[
         &[
             "accept-proposed-coverage",
             "accept-many-proposed-coverage",
+            "dismiss-proposed-coverage",
+            "restore-proposed-coverage",
+            "accept-matching-proposed-coverage",
             "materialise-requirement",
             "opt-out-requirement",
             "resume-requirement-review",
@@ -1076,6 +1210,17 @@ const ACTION_ORDER: &[(&str, &[&str])] = &[
             "resume-review",
             "archive",
             "reactivate",
+        ],
+    ),
+    (
+        "documents",
+        &[
+            "add-version",
+            "public-link",
+            "opt-out",
+            "resume-review",
+            "archive",
+            "unarchive",
         ],
     ),
     ("import-sessions", &["start", "retry", "mark-page"]),
