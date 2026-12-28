@@ -556,6 +556,9 @@ impl Sweep<'_> {
                 .map(CommandName::args)
                 .unwrap_or_default();
             args.extend(self.path_values(from.read, &known, entry)?);
+            for (option, value) in from.query {
+                args.extend([format!("--{option}"), value.to_string()]);
+            }
             if read.query.iter().any(|parameter| parameter.option == "top") {
                 args.extend(["--top".to_string(), "200".to_string()]);
             }
@@ -1080,6 +1083,7 @@ fn build(
     if let Some(target) = operation
         .body_fields
         .iter()
+        .filter(|field| !entry.omit.contains(&field.name.as_str()))
         .find_map(|field| field.upload_target.as_deref())
     {
         args.extend(["--file".to_string(), upload.file_for(target).to_string()]);

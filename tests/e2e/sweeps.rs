@@ -1,9 +1,9 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::lookup::{Lookup, Verdict};
+use crate::lookup::{FILED_DOCUMENT, Lookup, Verdict};
 use crate::operations::{CommandName, live_operations};
 use crate::test_bed::Scenario;
 use crate::write_sweep;
@@ -152,6 +152,95 @@ impl ReadSweep<'_> {
     }
 }
 
+struct SweepRecords<'a> {
+    scenario: &'a Scenario,
+    undo: Vec<Vec<String>>,
+    failures: Vec<String>,
+}
+
+impl<'a> SweepRecords<'a> {
+    fn make(scenario: &'a Scenario, lookup: &mut Lookup, folder: &Path) -> Self {
+        let mut records = SweepRecords {
+            scenario,
+            undo: Vec::new(),
+            failures: Vec::new(),
+        };
+        records.issue_statement_twice_for_an_earlier_issue(lookup);
+        records.file_document(folder);
+        records
+    }
+
+    fn issue_statement_twice_for_an_earlier_issue(&mut self, lookup: &mut Lookup) {
+        let framework = match lookup.path_values("/api/v1/frameworks/{frameworkId}/statement") {
+            Ok(values) => values.concat(),
+            Err(_) => {
+                self.failures
+                    .push("found no Framework to issue a statement of".to_string());
+                return;
+            }
+        };
+        let issue = ["frameworks", "issue-statement", &framework];
+        if self.run(&issue).is_none() {
+            return;
+        }
+        self.undo.push(
+            ["frameworks", "delete-statement", &framework]
+                .map(String::from)
+                .to_vec(),
+        );
+        self.run(&issue);
+    }
+
+    fn file_document(&mut self, folder: &Path) {
+        let file = folder.join("read-sweep.txt");
+        fs::write(&file, "A file the Read sweep downloads.\n").expect("write the file to upload");
+        let made = self.run(&[
+            "documents",
+            "create",
+            "--file",
+            file.to_str().expect("a UTF-8 temporary path"),
+            "--type",
+            "Other",
+            "--source",
+            "External",
+            "--title",
+            FILED_DOCUMENT,
+        ]);
+        let Some(made) = made else {
+            return;
+        };
+        match made["id"].as_str() {
+            Some(id) => self
+                .undo
+                .push(["documents", "delete", id].map(String::from).to_vec()),
+            None => self
+                .failures
+                .push(format!("the new Document has no `id`: {made}")),
+        }
+    }
+
+    fn run(&mut self, args: &[&str]) -> Option<Value> {
+        let run = self.scenario.run(args);
+        if run.code != 0 {
+            self.failures.push(format!(
+                "`compliance {}` for the reads exited {}: {}",
+                args.join(" "),
+                run.code,
+                run.stderr.trim()
+            ));
+            return None;
+        }
+        serde_json::from_str(&run.stdout).ok()
+    }
+
+    fn delete(mut self) -> Vec<String> {
+        for args in std::mem::take(&mut self.undo) {
+            self.run(&args.iter().map(String::as_str).collect::<Vec<_>>());
+        }
+        self.failures
+    }
+}
+
 #[test]
 #[ignore = "E2E: needs a Test-bed; run with `cargo test --test e2e -- --ignored`"]
 fn read_sweep() {
@@ -169,6 +258,7 @@ fn read_sweep() {
         lookup: Lookup::new(&scenario, &operations),
         out: tempfile::tempdir().expect("a temporary folder for the downloads"),
     };
+    let records = SweepRecords::make(&scenario, &mut sweep.lookup, sweep.out.path());
     let (mut passed, mut skipped, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     for &index in &reads {
         let Checked { label, verdict } = sweep.check(index);
@@ -178,6 +268,7 @@ fn read_sweep() {
             Verdict::Failed(reason) => failed.push(format!("{label}: {reason}")),
         }
     }
+    let record_failures = records.delete();
 
     println!(
         "Read sweep: {} reads, {} passed, {} skipped, {} failed",
@@ -192,7 +283,7 @@ fn read_sweep() {
     for line in &skipped {
         println!("skipped: {line}");
     }
-    for line in &failed {
+    for line in failed.iter().chain(&record_failures) {
         println!("failed: {line}");
     }
     assert!(
@@ -201,6 +292,11 @@ fn read_sweep() {
         failed.len(),
         reads.len(),
         failed.join("\n")
+    );
+    assert!(
+        record_failures.is_empty(),
+        "the Read sweep's own Sweep records failed:\n{}",
+        record_failures.join("\n")
     );
 }
 

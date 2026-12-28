@@ -73,7 +73,8 @@ off after 60 days without repository activity; re-enable it in the Actions tab.
   `write_table.rs`: what the description cannot say about a write, one entry per write the description alone cannot
   drive, each with its reason in `reason`, `skip`, or `no_read`; an entry goes in the table only where the
   description's body is wrong;
-  `lookup.rs`: what the Sweeps share, the read command at a path and the Read sweep's lookup of ids;
+  `lookup.rs`: what the Sweeps share, the read command at a path and the Read sweep's lookup of ids, whose
+  `PATH_SOURCES` names the list, filter, and field for a path the collection's first `id` does not fit;
   `operations.rs`: the operations in the live description and the commands the CLI names them by, copied from
   `src/` and checked against the binary in `tests/generated.rs`; `test_bed.rs`: finding or starting the Test-bed
   and running the binary on it, and pointing the Launcher's server log at `target/e2e/server.log`; `timing.rs`: the
@@ -83,8 +84,10 @@ off after 60 days without repository activity; re-enable it in the Actions tab.
 
 A Test-bed is a real Compliance built from `mvdmio-suite`, with its own throwaway Postgres container and data folder.
 Every boot reseeds the database, so the Launcher then writes three rows for seed user 1 on Account 1: a Legal
-Acceptance, a Personal token, and an Assistant allowance with 100 USD of extra funds for `chat send`. It needs
-Docker, the .NET SDK, `bun`, and `curl`, on Linux or macOS.
+Acceptance, a Personal token, and an Assistant allowance with 100 USD of extra funds for `chat send`. The seed gives
+Account 1 every library course, so the Launcher also deletes one, `executive-impersonation-calls`, for the Write sweep
+to add as its own. It needs Docker, the .NET SDK that `mvdmio-suite`'s `global.json` names, `bun`, and `curl`, on Linux
+or macOS.
 
 - `scripts/test-bed.sh` builds and starts one, prints one JSON line `{"url": "...", "token": "..."}` on stdout, and
   runs in the foreground. Ctrl-C or SIGTERM stops Compliance, removes the container, and deletes the folder. Put the
